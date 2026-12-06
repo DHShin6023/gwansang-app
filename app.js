@@ -630,25 +630,76 @@ function card(title) { const c = el('div', 'result-card'); c.append(el('div', 'c
 function section(id, title) { const c = card(title); c.id = id; return c; }
 
 // ── 공유 텍스트 ───────────────────────────────────────
+// 화면(renderResult)에 나오는 섹션을 같은 순서로 빠짐없이 옮긴다.
+// 화면에 항목을 추가하면 여기에도 반드시 추가할 것 (tests/share-parity 검사 대상).
 function buildShareText(item) {
-  const { facts } = item;
+  const { facts, face } = item;
   const r = normalizeReading(item.reading);
-  const lines = [`[천명관상] ${r.headline || ''}`,
-    `사주 ${['year','month','day','hour'].map(k => facts.chart.pillars[k]).filter(Boolean).join(' ')} · ${facts.chart.strength.label}`, '',
-    '◐ 지나온 길'];
-  facts.past.forEach((p, i) => { const rp = r.past.periods.find(x => x.range === p.range) || r.past.periods[i] || {}; lines.push(`· ${p.range} [${p.label}] ${rp.title || ''}`, rp.text || ''); });
-  if (r.past?.summary) lines.push(r.past.summary);
-  lines.push('', `◉ 올해 ${facts.present.year} ${facts.present.ganji}년 [${facts.present.label}]`, r.present?.overview || '');
-  const a = r.present?.areas || {};
-  lines.push(`일: ${a.work || ''}`, `재물: ${a.money || ''}`, `관계: ${a.relationship || ''}`, `몸: ${a.health_habit || ''}`);
-  lines.push(`좋은 달: ${facts.present.goodMonths.join(', ')} / 조심할 달: ${facts.present.cautionMonths.join(', ')}`);
-  lines.push('', '◑ 다가올 3년');
-  facts.near.forEach(n => { const y = (r.future_near?.years || []).find(x => Number(x.year) === n.year) || {}; lines.push(`· ${n.year} [${n.label}] ${y.keyword || ''}`, y.text || ''); });
-  DECISION_META.forEach(d => lines.push(`${d.label}: ${r.future_near?.decisions?.[d.key] || ''}`));
-  lines.push('', '○ 생애의 그림');
-  (r.future_far?.phases || []).forEach(ph => lines.push(`· ${ph.range}`, ph.text || ''));
-  lines.push(r.future_far?.life_portrait || '', '', '※ 참고용 해석입니다.');
-  return lines.join('\n');
+  const L = [];
+  const add = (...xs) => xs.forEach(x => { if (x) L.push(x); });
+
+  // 헤더
+  add(`[천명관상] ${r.headline || '당신의 천명'}`, `${facts.present.year} ${facts.present.ganji}년 · 만 ${facts.age}세`);
+
+  // 사주 원국
+  L.push('', '☰ 사주 원국');
+  add([['시주','hour'],['일주','day'],['월주','month'],['년주','year']]
+    .map(([label, k]) => `${label} ${facts.chart.pillars[k] || '?'}(${facts.chart.pillarsKr[k] || '모름'})`).join(' · '));
+  add('오행 ' + ['목','화','토','금','수'].map(k => `${k} ${facts.chart.ohaeng[k] || 0}%`).join(' · '));
+  add(`일간 ${facts.chart.dayMaster} · ${facts.chart.strength.label} · 힘이 되는 기운 ${facts.chart.favorable.join('·')}`);
+  facts.chart.notes.forEach(n => add('ⓘ ' + n));
+  add(`대운 (${facts.daeun.forward ? '순행' : '역행'} · ${facts.daeun.startAge}세 시작)`);
+  facts.daeun.list.forEach(d => add(`· ${d.startAge}세 ${d.ganji} [${d.label}]` +
+    (facts.present.daeun && facts.present.daeun.k === d.k ? ' ← 지금' : '')));
+
+  // 관상
+  if (face) {
+    L.push('', '◎ 관상');
+    add(face.overall);
+    FACE_REGIONS.forEach(reg => {
+      const f = face.regions?.[reg.key]; if (!f) return;
+      add(`· ${reg.label} · ${reg.from}${reg.to > 100 ? '세~' : '~' + reg.to + '세'}: ${f.feature} (${f.strength})`);
+    });
+  }
+
+  // 과거
+  L.push('', '◐ 지나온 길');
+  facts.past.forEach((p, i) => {
+    const rp = r.past.periods.find(x => x.range === p.range) || r.past.periods[i] || {};
+    add(`· ${p.range}${p.current ? ' · 지금' : ''} [${p.label}]${rp.title ? ' ' + rp.title : ''}`, rp.text);
+  });
+  add(r.past.summary);
+
+  // 현재
+  L.push('', `◉ 올해의 운 · ${facts.present.year} ${facts.present.ganji} [${facts.present.label}]`);
+  add(`만 ${facts.age}세` + (facts.present.daeun ? ` · ${facts.present.daeun.ganji} 대운` : ''));
+  add(r.present.overview);
+  const a = r.present.areas;
+  [['work','일·직업'],['money','재물'],['relationship','관계·인연'],['health_habit','몸과 습관']]
+    .forEach(([k, label]) => { if (a[k]) add(`[${label}] ${a[k]}`); });
+  if (facts.present.goodMonths.length) add('좋은 달 · ' + facts.present.goodMonths.join(', '));
+  if (facts.present.cautionMonths.length) add('조심할 달 · ' + facts.present.cautionMonths.join(', '));
+  add(r.present.months);
+
+  // 다가올 3년
+  L.push('', '◑ 다가올 3년');
+  facts.near.forEach(n => {
+    const y = r.future_near.years.find(x => Number(x.year) === n.year) || {};
+    add(`· ${n.year} ${n.ganji}년 · 만 ${n.age}세${y.keyword ? ' · ' + y.keyword : ''} [${n.label}]`, y.text);
+  });
+  L.push('', '중요한 결정의 시기');
+  DECISION_META.forEach(d => {
+    add(`· ${d.label} (` + facts.near.map(n => `${String(n.year).slice(2)}년 ${n.decisions[d.key]}`).join(' / ') + ')');
+    add(r.future_near.decisions[d.key]);
+  });
+
+  // 생애
+  L.push('', '○ 생애의 그림');
+  r.future_far.phases.forEach(ph => add(ph.range ? '· ' + ph.range : '', ph.text));
+  if (r.future_far.life_portrait) { L.push(''); add('✦ 생애를 정리하며', r.future_far.life_portrait); }
+
+  L.push('', 'ⓘ 이 풀이는 전통 명리·관상 이론을 단순화한 계산에 근거한 참고용 해석입니다. 중요한 결정은 본인의 판단으로 하세요.');
+  return L.join('\n');
 }
 
 function copyText(text) {

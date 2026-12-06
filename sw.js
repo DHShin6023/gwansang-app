@@ -1,4 +1,4 @@
-const CACHE = 'gwansang-v4';
+const CACHE = 'gwansang-v5';
 const ASSETS = [
   './',
   './index.html',
